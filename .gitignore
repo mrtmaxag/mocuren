@@ -1,0 +1,20 @@
+.pio/
+.pio-core/
+include/secrets.h
+compile_commands.json
+old_web/
+*.bin
+*.elf
+*.map
+*.log
+.vscode/
+sdkconfig.esp32-s3-n16r8
+work_eye/
+tools/__pycache__/
+.deepseek_api_key
+attachments/
+managed_components/
+info/
+dependencies.lock
+# generated from src/web/index.html by tools/gen_web_ui.py (rebuilt by pio run)
+src/web_ui_html.c

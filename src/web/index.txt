@@ -1,0 +1,1447 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d0f12">
+<title>ESP32 Mic — панель</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0d0f12;--card:#161a1f;--line:#262c34;--fg:#e8edf3;--dim:#8b97a5;
+      --ok:#4caf50;--warn:#f39c12;--bad:#e74c3c;--accent:#3498db;--teal:#16a085}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);
+     font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+     -webkit-tap-highlight-color:transparent;user-select:none;padding-bottom:16px}
+a{color:#7fb9e8}
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;
+       justify-content:space-between;gap:8px;padding:10px 12px;
+       background:rgba(13,15,18,.95);backdrop-filter:blur(6px);
+       border-bottom:1px solid var(--line)}
+.brand{font-weight:700;letter-spacing:.02em}
+.hdr-right{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);min-width:0}
+.hdr-right .conn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#555;flex:0 0 auto}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(76,175,80,.7)}
+.dot.bad{background:var(--bad)}
+.badge{font-size:10px;font-weight:700;padding:2px 7px;border-radius:9px;
+       background:#243040;color:#9fc4ea}
+.badge.ap{background:#3a2a12;color:#f0b45e}
+nav{display:flex;gap:6px;padding:8px 10px;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;padding:9px 14px;border-radius:10px;border:1px solid var(--line);
+     background:var(--card);color:var(--dim);font-size:13px;font-weight:600;cursor:pointer}
+.tab.active{background:#1e3a52;border-color:#2f6a9a;color:#cfe8ff}
+main{padding:0 10px}
+.tabpanel{display:none}
+.tabpanel.show{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+      padding:12px;margin:10px 0}
+.card h2{font-size:12px;margin:0 0 10px;color:#9fb3c8;font-weight:600;
+         text-transform:uppercase;letter-spacing:.07em}
+.stage{position:relative;height:min(44vh,290px);min-height:200px;margin:2px 0 6px;overflow:hidden}
+.cube-wrap{position:absolute;inset:0;display:flex;align-items:center;
+           justify-content:center;perspective:900px}
+.cube{width:128px;height:128px;position:relative;transform-style:preserve-3d;
+      will-change:transform}
+.face{position:absolute;width:128px;height:128px;border:2px solid rgba(255,255,255,.85);
+      box-sizing:border-box;font-size:19px;color:#fff;font-weight:700;
+      display:flex;align-items:center;justify-content:center;text-shadow:0 0 4px #000}
+.front{background:rgba(255,51,51,.80);transform:translateZ(64px)}
+.back{background:rgba(51,255,51,.68);transform:rotateY(180deg) translateZ(64px)}
+.right{background:rgba(51,51,255,.68);transform:rotateY(90deg) translateZ(64px)}
+.left{background:rgba(255,255,51,.68);transform:rotateY(-90deg) translateZ(64px)}
+.top{background:rgba(255,51,255,.68);transform:rotateX(90deg) translateZ(64px)}
+.bottom{background:rgba(51,255,255,.68);transform:rotateX(-90deg) translateZ(64px)}
+.eye-window{position:absolute;top:4px;right:2px;width:92px;height:92px;pointer-events:none}
+.eye-ball{width:100%;height:100%;border-radius:50%;position:relative;overflow:hidden;
+  background:radial-gradient(circle at 32% 28%,#fff 0%,#e6f0fa 20%,#9bbcd8 55%,#4a6b8a 85%,#1e2f40 100%);
+  box-shadow:inset -5px -5px 16px rgba(0,0,0,.55),inset 5px 5px 12px rgba(255,255,255,.25),
+             0 0 22px rgba(100,150,200,.30),0 4px 12px rgba(0,0,0,.6)}
+.eye-pupil{position:absolute;width:20px;height:20px;left:50%;top:50%;
+  transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle at 38% 38%,#5a7a99 0%,#2c4560 45%,#0a1520 100%);
+  box-shadow:inset -2px -2px 5px rgba(0,0,0,.7),inset 2px 2px 3px rgba(255,255,255,.15);
+  will-change:left,top,opacity}
+.eye-label{position:absolute;bottom:-19px;left:50%;transform:translateX(-50%);
+  background:rgba(0,0,0,.7);padding:1px 8px;border-radius:10px;font-size:10px;
+  color:var(--ok);white-space:nowrap;border:1px solid #22332a}
+#impact-indicator{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:60;
+  background:#e74c3c;color:#fff;padding:16px 32px;border-radius:50px;font-size:22px;
+  font-weight:700;opacity:0;transition:opacity .1s;pointer-events:none;
+  box-shadow:0 0 40px rgba(231,76,60,.6)}
+#impact-indicator.active{opacity:1}
+.rows{display:grid;grid-template-columns:1fr auto;gap:6px 10px;
+      font-variant-numeric:tabular-nums}
+.rows .lbl{color:var(--dim)}
+.rows .val{font-weight:700;color:var(--ok);text-align:right}
+.btn{display:block;width:100%;margin-top:9px;padding:11px 14px;border:none;
+     border-radius:9px;font-size:14px;font-weight:700;color:#fff;background:#2b333d;
+     cursor:pointer}
+.btn:active{transform:scale(.99)}
+.btn.primary{background:var(--teal)}
+.btn.blue{background:var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btnrow{display:flex;gap:8px;margin-top:9px}
+.btnrow .btn{margin-top:0;flex:1}
+.banner{display:none;margin-top:10px;padding:8px 10px;border-radius:8px;font-size:12.5px;
+        line-height:1.4;border:1px solid transparent}
+.banner.show{display:block}
+.banner.bad{background:rgba(231,76,60,.14);border-color:rgba(231,76,60,.5);color:#ff9a8f}
+.banner.warn{background:rgba(243,156,18,.13);border-color:rgba(243,156,18,.45);color:#f5c26b}
+.banner.info{background:rgba(52,152,219,.13);border-color:rgba(52,152,219,.45);color:#8fc7f0}
+.subpanel{display:none;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.subpanel.show{display:block}
+.swap-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:10px 0}
+.btn-swap{padding:9px 4px;background:#2c3e50;color:#fff;border:none;border-radius:7px;
+          font-size:13px;font-weight:700;cursor:pointer}
+.axis-row{display:flex;align-items:center;justify-content:space-between;padding:7px 0;
+          border-bottom:1px solid #20262d}
+.switch{position:relative;display:inline-block;width:50px;height:27px;flex:0 0 auto}
+.switch input{opacity:0;width:0;height:0}
+.switch .slider{position:absolute;cursor:pointer;inset:0;background:#3a424c;
+                border-radius:27px;transition:.2s}
+.switch .slider:before{content:"";position:absolute;height:21px;width:21px;left:3px;
+                       bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked + .slider{background:var(--accent)}
+.switch input:checked + .slider:before{transform:translateX(23px)}
+.ro-wrap{display:flex;gap:8px;margin:10px 0 0}
+.ro{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:10px;text-align:center}
+.ro-label{display:block;font-size:10.5px;color:var(--dim);letter-spacing:.07em;
+          text-transform:uppercase}
+.ro-val{font-size:26px;font-weight:700;color:var(--ok);font-variant-numeric:tabular-nums}
+.card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card-head .ang{font-size:15px;font-weight:700;color:var(--ok);font-variant-numeric:tabular-nums}
+.pin{font-size:11px;color:#6f7c8a;margin-left:6px}
+.row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+label{font-size:12px;color:var(--dim)}
+input[type=number]{width:70px;background:#10151a;color:var(--fg);border:1px solid #3b444f;
+                   border-radius:7px;padding:6px;font-size:13px}
+input[type=range]{flex:1;accent-color:var(--accent);min-width:60px}
+input[type=text],input[type=password]{background:#10151a;color:var(--fg);
+  border:1px solid #3b444f;border-radius:7px;padding:8px;font-size:13px}
+.step{width:44px;height:38px;background:#2c3e50;color:#fff;border:none;border-radius:8px;
+      font-size:15px;font-weight:700;cursor:pointer}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;color:#9aa9b8}
+#pad-wrap{display:flex;justify-content:center;padding:6px 0 10px}
+#pad{position:relative;width:min(70vw,240px);aspect-ratio:1/1;border-radius:50%;
+     background:radial-gradient(circle at 50% 50%,#1b2026,#12161a);
+     border:1px solid #3a3a3a;touch-action:none;cursor:crosshair}
+#pad:before,#pad:after{content:"";position:absolute;background:#2a2f36;pointer-events:none}
+#pad:before{left:50%;top:7%;bottom:7%;width:1px}
+#pad:after{top:50%;left:7%;right:7%;height:1px}
+#knob{position:absolute;left:50%;top:50%;width:26%;height:26%;border-radius:50%;
+      background:var(--accent);box-shadow:0 0 14px rgba(52,152,219,.55);
+      pointer-events:none;transform:translate(-50%,-50%)}
+.maps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.maps label{display:flex;flex-direction:column;gap:3px}
+select{background:#10151a;color:var(--fg);border:1px solid #3b444f;border-radius:7px;
+       padding:7px;font-size:13px;width:100%}
+audio{width:100%;margin-top:10px}
+.meter{height:10px;background:#1c2229;border-radius:5px;overflow:hidden;margin-top:10px;
+       border:1px solid var(--line)}
+#levelBar{height:100%;width:0%;background:linear-gradient(90deg,#2ecc71,#f1c40f,#e74c3c);
+          transition:width .12s linear}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13px;
+    font-variant-numeric:tabular-nums}
+.kv .k{color:var(--dim)}
+.kv .v{color:var(--fg);text-align:right;overflow-wrap:anywhere}
+.prog{height:8px;background:#1c2229;border-radius:4px;overflow:hidden;margin-top:10px;
+      display:none}
+.prog.show{display:block}
+#otaFill{height:100%;width:0%;background:var(--accent);transition:width .1s}
+.prewrap{white-space:pre-wrap;font-size:12px;color:var(--dim);margin-top:8px;
+         overflow-wrap:anywhere}
+.hint{font-size:11.5px;color:#7d8a98;line-height:1.5;margin-top:9px}
+.ver{font-size:10.5px;color:#5d6874;text-align:right;margin:14px 4px 4px}
+#toast{position:fixed;left:50%;bottom:16px;transform:translate(-50%,20px);z-index:80;
+       max-width:92vw;background:#243040;color:#eaf2fb;border:1px solid #35506b;
+       padding:10px 14px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;
+       transition:opacity .18s,transform .18s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<header>
+  <div><span class="brand">ESP32 Mic</span> <span id="netBadge" class="badge">—</span></div>
+  <div class="hdr-right">
+    <span id="connDot" class="dot"></span>
+    <span id="connText" class="conn">подключение…</span>
+  </div>
+</header>
+
+<nav>
+  <button class="tab active" data-tab="imu">Ориентация</button>
+  <button class="tab" data-tab="srv">Сервоприводы</button>
+  <button class="tab" data-tab="audio">Звук</button>
+  <button class="tab" data-tab="sys">Система</button>
+</nav>
+
+<div id="fileHint" class="banner bad" style="margin:8px 10px 0">
+  Страница открыта из файла. Откройте <b>http://&lt;ip&gt;:8081/</b> на самом ESP32:
+  запросы к устройству работают только оттуда.
+</div>
+
+<main>
+
+<section id="tab-imu" class="tabpanel show">
+  <div class="stage">
+    <div class="cube-wrap">
+      <div id="cube" class="cube">
+        <div class="face front">X+</div>
+        <div class="face back">X−</div>
+        <div class="face right">Y+</div>
+        <div class="face left">Y−</div>
+        <div class="face top">Z+</div>
+        <div class="face bottom">Z−</div>
+      </div>
+    </div>
+    <div class="eye-window">
+      <div class="eye-ball"><div id="eyePupil" class="eye-pupil"></div></div>
+      <div class="eye-label">👁 X+</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="rows">
+      <span class="lbl">Крен (X)</span><span class="val"><span id="roll">0.0</span>°</span>
+      <span class="lbl">Тангаж (Y)</span><span class="val"><span id="pitch">0.0</span>°</span>
+      <span class="lbl">Рыскание (Z)</span><span class="val"><span id="yaw">0.0</span>°</span>
+      <span class="lbl">Ускорение</span><span class="val"><span id="accel">0.00</span> g</span>
+      <span class="lbl">ω</span><span class="val"><span id="gyro">0.0</span> °/с</span>
+      <span class="lbl">Опросов</span><span class="val" id="pkt">0</span>
+    </div>
+    <div id="imuBanner" class="banner"></div>
+    <div class="btnrow">
+      <button id="resetBtn" class="btn primary">🔄 Обнулить</button>
+      <button id="clearBtn" class="btn" disabled>↩ Исходные</button>
+    </div>
+    <button id="axisBtn" class="btn">🧭 Оси / инверсия</button>
+    <div id="axisPanel" class="subpanel">
+      <div class="hint">Сейчас на кубе: <span id="axisStatus" class="mono">X←X, Y←Y, Z←Z</span></div>
+      <div class="swap-grid">
+        <button id="swapXY" class="btn-swap">X↔Y</button>
+        <button id="swapYZ" class="btn-swap">Y↔Z</button>
+        <button id="swapXZ" class="btn-swap">X↔Z</button>
+      </div>
+      <div class="axis-row"><span>Инверсия X</span>
+        <label class="switch"><input type="checkbox" id="invertX"><span class="slider"></span></label></div>
+      <div class="axis-row"><span>Инверсия Y</span>
+        <label class="switch"><input type="checkbox" id="invertY"><span class="slider"></span></label></div>
+      <div class="axis-row"><span>Инверсия Z</span>
+        <label class="switch"><input type="checkbox" id="invertZ"><span class="slider"></span></label></div>
+      <button id="resetAxesBtn" class="btn" style="background:#e67e22;margin-top:10px">↺ Сбросить оси</button>
+      <div id="axisWarn" class="banner warn">⚠️ Зеркальная комбинация осей — это отражение, а не поворот.</div>
+    </div>
+    <div class="hint" id="calInfo">—</div>
+    <div class="hint mono">i2c: <span id="i2cErr">0</span> · bad: <span id="badReads">0</span>
+      · толчков: <span id="impactCount">0</span></div>
+  </div>
+</section>
+
+<section id="tab-srv" class="tabpanel">
+  <div class="ro-wrap">
+    <div class="ro"><span class="ro-label">Servo 1 · GPIO4</span><span id="ro1" class="ro-val">90.0°</span></div>
+    <div class="ro"><span class="ro-label">Servo 2 · GPIO5</span><span id="ro2" class="ro-val">90.0°</span></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span><b>Servo 1</b><span class="pin">GPIO4</span></span>
+      <span id="ang1" class="ang">90.0°</span></div>
+    <div class="row">
+      <label>min <input type="number" id="lo1" min="0" max="180" step="1" value="0"></label>
+      <label>max <input type="number" id="hi1" min="0" max="180" step="1" value="180"></label>
+    </div>
+    <div class="row">
+      <button class="step" id="minus1">◀</button>
+      <input type="range" id="sl1" min="0" max="180" step="1" value="90">
+      <button class="step" id="plus1">▶</button>
+    </div>
+    <div class="row">
+      <button id="set1" class="btn blue" style="margin-top:0;width:auto;flex:0 0 auto">Задать</button>
+      <label>slew <input type="number" id="rate1" min="0" max="1000" step="10" value="0"> °/с</label>
+      <label class="switch" style="margin-left:auto" title="∞ — без ограничения">
+        <input type="checkbox" id="off1" checked><span class="slider"></span></label>
+    </div>
+    <div class="row"><button id="apply1" class="btn" style="margin-top:0">Применить лимиты</button></div>
+    <div class="hint mono"><span id="target1">цель 90°</span> · duty <span id="duty1">0</span>/16383</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span><b>Servo 2</b><span class="pin">GPIO5</span></span>
+      <span id="ang2" class="ang">90.0°</span></div>
+    <div class="row">
+      <label>min <input type="number" id="lo2" min="0" max="180" step="1" value="0"></label>
+      <label>max <input type="number" id="hi2" min="0" max="180" step="1" value="180"></label>
+    </div>
+    <div class="row">
+      <button class="step" id="minus2">◀</button>
+      <input type="range" id="sl2" min="0" max="180" step="1" value="90">
+      <button class="step" id="plus2">▶</button>
+    </div>
+    <div class="row">
+      <button id="set2" class="btn blue" style="margin-top:0;width:auto;flex:0 0 auto">Задать</button>
+      <label>slew <input type="number" id="rate2" min="0" max="1000" step="10" value="0"> °/с</label>
+      <label class="switch" style="margin-left:auto" title="∞ — без ограничения">
+        <input type="checkbox" id="off2" checked><span class="slider"></span></label>
+    </div>
+    <div class="row"><button id="apply2" class="btn" style="margin-top:0">Применить лимиты</button></div>
+    <div class="hint mono"><span id="target2">цель 90°</span> · duty <span id="duty2">0</span>/16383</div>
+  </div>
+
+  <div class="card">
+    <h2>Джойстик</h2>
+    <div id="pad-wrap"><div id="pad"><div id="knob"></div></div></div>
+    <div class="maps">
+      <label>Ось X →
+        <select id="mapX">
+          <option value="s1">Servo 1</option>
+          <option value="s2">Servo 2</option>
+          <option value="">—</option>
+        </select></label>
+      <label>Ось Y →
+        <select id="mapY">
+          <option value="s1">Servo 1</option>
+          <option value="s2">Servo 2</option>
+          <option value="">—</option>
+        </select></label>
+    </div>
+    <div class="maps">
+      <label style="flex-direction:row;align-items:center;gap:7px"><input type="checkbox" id="invX"> инвертировать X</label>
+      <label style="flex-direction:row;align-items:center;gap:7px"><input type="checkbox" id="invY"> инвертировать Y</label>
+    </div>
+    <div class="btnrow">
+      <button id="centerBtn" class="btn">🎯 Центр</button>
+      <button id="homeBtn" class="btn" style="background:#e67e22">🏠 Домой</button>
+    </div>
+    <div class="hint mono">X <span id="joyValX">0.00</span> / Y <span id="joyValY">0.00</span>
+      · PWM <span id="srvFreq">—</span> Гц</div>
+    <div class="hint">Угол вне 0…180° или вне лимитов заставляет прошивку увести
+      <b>оба</b> сервопривода в 90°. Поэтому ползунки и джойстик ограничены текущими
+      лимитами; лимиты и slew хранятся в NVS и переживают перезагрузку.</div>
+  </div>
+</section>
+
+<section id="tab-audio" class="tabpanel">
+  <div class="card">
+    <h2>Живой звук</h2>
+    <p class="hint" style="margin-top:0">16 кГц, моно, s16le, 20 мс кадры. Поток
+      рассчитан на одного клиента: не запускайте одновременно браузер и VLC —
+      звук будет рваным у обоих.</p>
+    <div class="btnrow">
+      <button id="playBtn" class="btn primary">▶ Слушать</button>
+      <button id="stopBtn" class="btn">■ Стоп</button>
+    </div>
+    <audio id="audio" controls preload="none"></audio>
+    <div class="meter"><div id="levelBar"></div></div>
+    <div class="hint">Пик за 5 с: <b id="peakVal">0</b> ·
+      <a id="wavLink" href="#">audio.wav</a> ·
+      <a id="sdpLink" href="/stream.sdp">stream.sdp</a></div>
+  </div>
+
+  <div class="card">
+    <h2>Распознавание речи</h2>
+    <div class="rows">
+      <span class="lbl">Состояние</span><span class="val" id="sttState">—</span>
+      <span class="lbl">Сервер</span><span class="val" id="sttConn">—</span>
+      <span class="lbl">Фраз</span><span class="val" id="sttUtts">0</span>
+      <span class="lbl">Ошибок</span><span class="val" id="sttErr">0</span>
+      <span class="lbl">Без речи</span><span class="val" id="sttNoSpeech">0</span>
+      <span class="lbl">Потерь</span><span class="val" id="sttDrop">0</span>
+    </div>
+    <div class="hint">Последняя фраза:</div>
+    <div id="sttText" class="mono" style="color:#dbe6f1;min-height:1.4em">—</div>
+    <div id="sttNote" class="hint"></div>
+  </div>
+
+  <div class="card">
+    <h2>RTP</h2>
+    <div class="rows">
+      <span class="lbl">Назначение</span><span class="val" id="rtpDest">—</span>
+      <span class="lbl">SSRC</span><span class="val" id="rtpSsrc">—</span>
+      <span class="lbl">Отправлено</span><span class="val" id="rtpSent">0</span>
+      <span class="lbl">Ошибок / потерь</span><span class="val" id="rtpErr">0</span>
+    </div>
+  </div>
+</section>
+
+<section id="tab-sys" class="tabpanel">
+  <div class="card">
+    <h2>Устройство</h2>
+    <div class="kv">
+      <span class="k">IP</span><span class="v" id="sysIp">—</span>
+      <span class="k">Режим</span><span class="v" id="sysAp">—</span>
+      <span class="k">RSSI</span><span class="v" id="sysRssi">—</span>
+      <span class="k">Uptime</span><span class="v" id="sysUptime">—</span>
+      <span class="k">Heap</span><span class="v" id="sysHeap">—</span>
+      <span class="k">Слот</span><span class="v" id="sysSlot">—</span>
+      <span class="k">Прошивка</span><span class="v" id="sysFw">—</span>
+      <span class="k">Аудио</span><span class="v" id="sysAudio">—</span>
+      <span class="k">mic / dma</span><span class="v" id="sysMic">—</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Обновление прошивки</h2>
+    <div class="row"><label style="flex:1">ключ
+      <input type="password" id="otaKey" style="width:100%" autocomplete="off" placeholder="OTA_KEY из secrets.h"></label></div>
+    <div class="row"><input type="file" id="otaFile" accept=".bin" style="font-size:12px"></div>
+    <button id="otaBtn" class="btn blue">⬆ Прошить и перезагрузить</button>
+    <div class="prog" id="otaProg"><div id="otaFill"></div></div>
+    <div id="otaStatus" class="prewrap">idle</div>
+    <div class="hint">Прошивка пишется в неактивный OTA-слот, после успеха устройство
+      перезагрузится и загрузится из него.</div>
+  </div>
+
+  <div class="card">
+    <h2>Ссылки</h2>
+    <div class="hint">
+      <a href="/status">текстовый статус</a> ·
+      <a href="/status.json">status.json</a> ·
+      <a href="/eye.json">eye.json</a> ·
+      <a href="/servo.json">servo.json</a> ·
+      <a href="/servo.html">старая страница серво</a> ·
+      <a href="/ota.html">старая страница OTA</a>
+    </div>
+    <div class="ver">ESP32-S3 · INMP441 · MPU6050 · 2× SG90</div>
+  </div>
+</section>
+
+</main>
+
+<div id="impact-indicator">💥 ТОЛЧОК!</div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+/* ------------------------------------------------------------------ */
+/*  Утилиты                                                            */
+/* ------------------------------------------------------------------ */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => (v < a ? a : (v > b ? b : v));
+const clampInt = (v, a, b) => Math.round(clamp(v, a, b));
+const num0 = (v, d) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : (d === undefined ? 0 : d);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const store = {
+  get(k, d) {
+    try { const v = localStorage.getItem(k); return (v === null) ? d : v; }
+    catch (e) { return d; }
+  },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* приватный режим */ } },
+  jget(k, d) {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }
+    catch (e) { return d; }
+  },
+  jset(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+  }
+};
+
+let toastTimer = 0;
+function toast(msg, ms) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms || 2800);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Адреса API (страница отдаётся самим устройством)                   */
+/* ------------------------------------------------------------------ */
+/* The page is embedded in the firmware and served by the device, so all API
+ * URLs are relative. Opening it from file:// cannot work: the JSON endpoints
+ * do not send CORS headers, so the browser would block reading the answers. */
+const servedOverHttp = (location.protocol === 'http:' ||
+                        location.protocol === 'https:');
+const host = servedOverHttp ? location.hostname : '';
+
+function apiUrl(path) {
+  return path;
+}
+function audioUrl() {
+  return 'http://' + host + ':8080/audio.wav';
+}
+
+/* ------------------------------------------------------------------ */
+/*  HTTP                                                               */
+/* ------------------------------------------------------------------ */
+async function fetchText(path, timeoutMs) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs || 1500);
+  try {
+    const r = await fetch(apiUrl(path), { cache: 'no-store', signal: ctl.signal });
+    const txt = await r.text();
+    if (!r.ok) {
+      const err = new Error(txt.trim() || ('HTTP ' + r.status));
+      err.status = r.status;
+      throw err;
+    }
+    return txt;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function fetchJson(path, timeoutMs) {
+  return JSON.parse(await fetchText(path, timeoutMs));
+}
+
+let failStreak = 0;
+function markOnline() {
+  failStreak = 0;
+  $('connDot').className = 'dot ok';
+  $('connText').textContent = host + ' · на связи';
+}
+function markOffline() {
+  if (++failStreak < 2) return;
+  $('connDot').className = 'dot bad';
+  $('connText').textContent = 'нет связи — ' + host;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Вкладки и опросы                                                   */
+/* ------------------------------------------------------------------ */
+const TABS = ['imu', 'srv', 'audio', 'sys'];
+let activeTab = 'imu';
+let pollGen = 0;
+let otaBusy = false;
+let eyeTimer = 0;
+let srvTimer = 0;
+let statTimer = 0;
+
+function showTab(id, save) {
+  if (TABS.indexOf(id) < 0) id = 'imu';
+  activeTab = id;
+  for (const t of TABS) {
+    $('tab-' + t).classList.toggle('show', t === id);
+  }
+  const buttons = document.querySelectorAll('.tab');
+  for (let i = 0; i < buttons.length; i++) {
+    buttons[i].classList.toggle('active', buttons[i].dataset.tab === id);
+  }
+  if (save !== false) store.set('tab', id);
+  restartPollers();
+}
+
+function restartPollers() {
+  pollGen++;
+  clearTimeout(eyeTimer); eyeTimer = 0;
+  clearTimeout(srvTimer); srvTimer = 0;
+  clearTimeout(statTimer); statTimer = 0;
+  /* While an OTA upload runs the control server is busy writing flash; extra
+   * connections would only time out (and could evict the upload socket through
+   * lru_purge), so polling stays off until the device is back. */
+  if (!host || otaBusy) return;
+  if (activeTab === 'imu') eyeLoop(pollGen);
+  if (activeTab === 'srv') srvLoop(pollGen);
+  statLoop(pollGen);
+}
+
+function eyeLoop(gen) {
+  clearTimeout(eyeTimer);
+  if (gen !== pollGen || activeTab !== 'imu' || document.hidden || !host) return;
+  fetchJson('/eye.json', 1200)
+    .then((j) => { onEye(j); markOnline(); })
+    .catch(markOffline)
+    .finally(() => {
+      if (gen === pollGen && activeTab === 'imu' && !document.hidden) {
+        eyeTimer = setTimeout(() => eyeLoop(gen), 50);
+      }
+    });
+}
+
+function srvLoop(gen) {
+  clearTimeout(srvTimer);
+  if (gen !== pollGen || activeTab !== 'srv' || document.hidden || !host) return;
+  fetchJson('/servo.json', 1200)
+    .then((j) => { onServo(j); markOnline(); })
+    .catch(markOffline)
+    .finally(() => {
+      if (gen === pollGen && activeTab === 'srv' && !document.hidden) {
+        srvTimer = setTimeout(() => srvLoop(gen), 200);
+      }
+    });
+}
+
+function statLoop(gen) {
+  clearTimeout(statTimer);
+  if (gen !== pollGen || document.hidden || !host) return;
+  fetchJson('/status.json', 1500)
+    .then((j) => { onStatus(j); markOnline(); })
+    .catch(markOffline)
+    .finally(() => {
+      if (gen === pollGen && !document.hidden) {
+        statTimer = setTimeout(() => statLoop(gen), 1000);
+      }
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Кватернионы и матрицы                                              */
+/* ------------------------------------------------------------------ */
+const M3 = [[0, 1, 0], [0, 0, -1], [1, 0, 0]];
+const M3T = [[0, 0, 1], [1, 0, 0], [0, -1, 0]];
+const R2D = 180 / Math.PI;
+
+const MUL = (a, b) => {
+  const r = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+    }
+  }
+  return r;
+};
+const transpose3 = (m) => [[m[0][0], m[1][0], m[2][0]],
+                           [m[0][1], m[1][1], m[2][1]],
+                           [m[0][2], m[1][2], m[2][2]]];
+const det3 = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+                    m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+const clamp1 = (v) => (v > 1 ? 1 : (v < -1 ? -1 : v));
+
+function qToM(q) {
+  const w = q[0], x = q[1], y = q[2], z = q[3];
+  const xx = x * x, yy = y * y, zz = z * z;
+  const xy = x * y, xz = x * z, yz = y * z;
+  const wx = w * x, wy = w * y, wz = w * z;
+  return [
+    [1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy)],
+    [2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx)],
+    [2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy)]
+  ];
+}
+
+function qNormalize(q) {
+  const n = Math.hypot(q[0], q[1], q[2], q[3]);
+  if (n < 1e-9) return [1, 0, 0, 0];
+  return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
+}
+
+/* ------------------------------------------------------------------ */
+/*  Оси / инверсия (только отображение)                                */
+/* ------------------------------------------------------------------ */
+let axisMap = { x: 'x', y: 'y', z: 'z' };
+let invertAxis = { x: false, y: false, z: false };
+(function restoreAxes() {
+  const saved = store.jget('axis_map', null);
+  if (saved && ['x', 'y', 'z'].indexOf(saved.x) >= 0 &&
+      ['x', 'y', 'z'].indexOf(saved.y) >= 0 &&
+      ['x', 'y', 'z'].indexOf(saved.z) >= 0 &&
+      new Set([saved.x, saved.y, saved.z]).size === 3) {
+    axisMap = saved;
+  }
+  invertAxis.x = store.get('inv_x', 'false') === 'true';
+  invertAxis.y = store.get('inv_y', 'false') === 'true';
+  invertAxis.z = store.get('inv_z', 'false') === 'true';
+})();
+
+function permMatrix() {
+  const idx = { x: 0, y: 1, z: 2 };
+  const src = [axisMap.x, axisMap.y, axisMap.z];
+  const sgn = [invertAxis.x ? -1 : 1, invertAxis.y ? -1 : 1, invertAxis.z ? -1 : 1];
+  const rows = [];
+  for (let i = 0; i < 3; i++) {
+    const r = [0, 0, 0];
+    r[idx[src[i]]] = sgn[i];
+    rows.push(r);
+  }
+  return rows;
+}
+
+function saveAxes() {
+  store.jset('axis_map', axisMap);
+  store.set('inv_x', invertAxis.x ? 'true' : 'false');
+  store.set('inv_y', invertAxis.y ? 'true' : 'false');
+  store.set('inv_z', invertAxis.z ? 'true' : 'false');
+}
+
+function updateAxisChrome() {
+  $('axisStatus').textContent =
+    'X←' + axisMap.x.toUpperCase() + ', Y←' + axisMap.y.toUpperCase() +
+    ', Z←' + axisMap.z.toUpperCase();
+  $('axisWarn').classList.toggle('show', det3(permMatrix()) < 0);
+  haveAngles = false;
+}
+
+function swapAxes(a, b) {
+  const t = axisMap[a];
+  axisMap[a] = axisMap[b];
+  axisMap[b] = t;
+  saveAxes();
+  updateAxisChrome();
+}
+
+/* ------------------------------------------------------------------ */
+/*  IMU                                                                */
+/* ------------------------------------------------------------------ */
+const imu = {
+  g: 0, gyro: 0, impact: false, stale: false, sensor: false,
+  calMode: 'idle', calProgress: 0, calDefault: true, impacts: 0,
+  i2c: 0, bad: 0, bias: [0, 0, 0]
+};
+let packets = 0;
+let lastImpacts = -1;
+let impactUntilMs = 0;
+let qT = [1, 0, 0, 0];
+let qS = [1, 0, 0, 0];
+let qRef = null;
+let haveAngles = false;
+let prevRoll = 0, prevPitch = 0, prevYaw = 0;
+let haveEye = false;
+
+function onEye(j) {
+  haveEye = true;
+  packets++;
+  $('pkt').textContent = String(packets);
+
+  if (Array.isArray(j.q) && j.q.length === 4) {
+    qT = qNormalize([num0(j.q[0]), num0(j.q[1]), num0(j.q[2]), num0(j.q[3])]);
+  }
+  imu.g = num0(j.g);
+  imu.gyro = num0(j.gyro);
+  imu.impact = !!j.impact;
+  imu.stale = !!j.stale;
+  imu.sensor = !!j.sensor;
+  imu.impacts = num0(j.impacts);
+  imu.i2c = num0(j.i2c_err);
+  imu.bad = num0(j.bad);
+
+  const cal = j.cal || {};
+  imu.calMode = String(cal.mode || 'idle');
+  imu.calProgress = num0(cal.progress);
+  imu.calDefault = (cal['default'] !== false);
+
+  if (Array.isArray(j.bias) && j.bias.length === 3) {
+    imu.bias = [num0(j.bias[0]), num0(j.bias[1]), num0(j.bias[2])];
+  }
+
+  if (imu.impact) impactUntilMs = performance.now() + 300;
+  if (lastImpacts >= 0 && imu.impacts > lastImpacts) {
+    impactUntilMs = performance.now() + 300;
+  }
+  lastImpacts = imu.impacts;
+
+  updateImuChrome();
+}
+
+function updateImuChrome() {
+  const b = $('imuBanner');
+  let txt = '';
+  let cls = '';
+  if (!imu.sensor) {
+    txt = 'MPU6050 не найден — проверьте I2C (GPIO8/9)';
+    cls = 'bad';
+  } else if (imu.calMode === 'gyro') {
+    txt = 'Калибровка гироскопа ' + imu.calProgress + '% — не двигайте';
+    cls = 'info';
+  } else if (imu.stale) {
+    txt = 'Данные заморожены — ошибки чтения I²C';
+    cls = 'warn';
+  }
+  b.textContent = txt;
+  b.className = 'banner' + (txt ? ' show ' + cls : '');
+
+  $('i2cErr').textContent = String(imu.i2c);
+  $('badReads').textContent = String(imu.bad);
+  $('impactCount').textContent = String(imu.impacts);
+
+  const bias = imu.bias.map((v) => v.toFixed(3)).join(', ');
+  $('calInfo').textContent =
+    (imu.calDefault ? 'Калибровка акселерометра: заводская'
+                    : 'Калибровка акселерометра: из NVS') +
+    ' · b=(' + bias + ') g';
+}
+
+let ballCx = 46, ballCy = 46, ballR = 33;
+function recalcEye() {
+  const ball = $('eyePupil').parentElement;
+  const w = ball.clientWidth || 92;
+  ballCx = w / 2;
+  ballCy = w / 2;
+  ballR = Math.max(1, w / 2 - 12);
+}
+
+function smoothQuat(alpha) {
+  let t = qT;
+  const dot = qS[0] * t[0] + qS[1] * t[1] + qS[2] * t[2] + qS[3] * t[3];
+  if (dot < 0) t = [-t[0], -t[1], -t[2], -t[3]];
+  qS = qNormalize([
+    qS[0] + (t[0] - qS[0]) * alpha,
+    qS[1] + (t[1] - qS[1]) * alpha,
+    qS[2] + (t[2] - qS[2]) * alpha,
+    qS[3] + (t[3] - qS[3]) * alpha
+  ]);
+}
+
+function render() {
+  const R = qToM(qS);
+  const relative = qRef ? MUL(transpose3(qToM(qRef)), R) : R;
+  const P = permMatrix();
+  const Rp = MUL(MUL(P, relative), transpose3(P));
+
+  let roll = Math.atan2(Rp[2][1], Rp[2][2]) * R2D;
+  let pitch = Math.asin(clamp1(-Rp[2][0])) * R2D;
+  let yaw = Math.atan2(Rp[1][0], Rp[0][0]) * R2D;
+
+  if (!haveAngles) {
+    prevRoll = roll; prevPitch = pitch; prevYaw = yaw;
+    haveAngles = true;
+  }
+  const unwrap = (cur, prev) => {
+    while (cur - prev > 180) cur -= 360;
+    while (cur - prev < -180) cur += 360;
+    return cur;
+  };
+  roll = unwrap(roll, prevRoll); prevRoll = roll;
+  pitch = unwrap(pitch, prevPitch); prevPitch = pitch;
+  yaw = unwrap(yaw, prevYaw); prevYaw = yaw;
+
+  $('roll').textContent = roll.toFixed(1);
+  $('pitch').textContent = pitch.toFixed(1);
+  $('yaw').textContent = yaw.toFixed(1);
+  $('accel').textContent = imu.g.toFixed(2);
+  $('gyro').textContent = imu.gyro.toFixed(1);
+
+  const Rd = MUL(MUL(M3, Rp), M3T);
+  $('cube').style.transform =
+    'matrix3d(' +
+    Rd[0][0] + ',' + Rd[1][0] + ',' + Rd[2][0] + ',0,' +
+    Rd[0][1] + ',' + Rd[1][1] + ',' + Rd[2][1] + ',0,' +
+    Rd[0][2] + ',' + Rd[1][2] + ',' + Rd[2][2] + ',0,0,0,0,1)';
+
+  const vx = Rd[0][2], vy = Rd[1][2], vz = Rd[2][2];
+  const pupil = $('eyePupil');
+  pupil.style.left = (ballCx + vx * ballR).toFixed(1) + 'px';
+  pupil.style.top = (ballCy + vy * ballR).toFixed(1) + 'px';
+  pupil.style.opacity = (0.20 + 0.80 * Math.max(0, vz)).toFixed(2);
+
+  $('impact-indicator').classList.toggle('active',
+    performance.now() < impactUntilMs);
+}
+
+let lastFrameMs = 0;
+function frame(now) {
+  if (!lastFrameMs) lastFrameMs = now;
+  const dt = Math.min(0.1, (now - lastFrameMs) / 1000);
+  lastFrameMs = now;
+
+  const speed = Math.min(1, imu.gyro / 180);
+  const tau = Math.max(0.02, 0.20 - 0.17 * speed);
+  const alpha = 1 - Math.exp(-dt / tau);
+  smoothQuat(alpha);
+  if (activeTab === 'imu') render();
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Сервоприводы                                                       */
+/* ------------------------------------------------------------------ */
+const srv = {
+  1: { lo: 0, hi: 180, slew: 0, angle: 90, pos: 90, target: 90, duty: 0, localUntil: 0 },
+  2: { lo: 0, hi: 180, slew: 0, angle: 90, pos: 90, target: 90, duty: 0, localUntil: 0 }
+};
+const pending = { 1: null, 2: null };
+let flushTimer = 0;
+
+function renderServo(id) {
+  const s = srv[id];
+  const pos = s.pos.toFixed(1) + '°';
+  $('ro' + id).textContent = pos;
+  $('ang' + id).textContent = pos;
+  $('target' + id).textContent = 'цель ' + Math.round(s.target) + '°';
+  $('duty' + id).textContent = String(s.duty);
+
+  const lo = $('lo' + id);
+  const hi = $('hi' + id);
+  const sl = $('sl' + id);
+  const rate = $('rate' + id);
+  const off = $('off' + id);
+
+  if (document.activeElement !== lo) lo.value = s.lo;
+  if (document.activeElement !== hi) hi.value = s.hi;
+  sl.min = s.lo;
+  sl.max = s.hi;
+  if (document.activeElement !== sl) sl.value = Math.round(clamp(s.target, s.lo, s.hi));
+  if (document.activeElement !== rate) rate.value = s.slew;
+  off.checked = (s.slew === 0);
+}
+
+function onServo(j) {
+  const freq = num0(j.freq);
+  $('srvFreq').textContent = freq ? String(freq) : '—';
+
+  for (const id of [1, 2]) {
+    const d = j['s' + id];
+    if (!d) continue;
+    const s = srv[id];
+    s.lo = clampInt(num0(d.lo), 0, 180);
+    s.hi = clampInt(num0(d.hi), 0, 180);
+    s.slew = clampInt(num0(d.slew), 0, 1000);
+    s.angle = clampInt(num0(d.angle), 0, 180);
+    s.pos = num0(d.pos, s.pos);
+    s.duty = num0(d.duty);
+    const busy = (pending[id] !== null) || (performance.now() < s.localUntil);
+    if (!busy) s.target = clampInt(num0(d.target, s.target), s.lo, s.hi);
+    renderServo(id);
+  }
+}
+
+async function servoCmd(path, retry) {
+  try {
+    await fetchText(path, 1500);
+    markOnline();
+    return true;
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (retry && (e.status === 503 || /queue full/i.test(msg))) {
+      await sleep(120);
+      return servoCmd(path, false);
+    }
+    toast('⚠ ' + msg);
+    return false;
+  }
+}
+
+function queueSet(id, angle) {
+  const s = srv[id];
+  const a = clampInt(Math.round(angle), s.lo, s.hi);
+  s.target = a;
+  s.localUntil = performance.now() + 600;
+  pending[id] = a;
+  renderServo(id);
+  if (!flushTimer) flushTimer = setTimeout(flushSet, 60);
+}
+
+function flushSet() {
+  flushTimer = 0;
+  for (const id of [1, 2]) {
+    const a = pending[id];
+    pending[id] = null;
+    if (a === null) continue;
+    servoCmd('/servo?id=' + id + '&a=' + a, true);
+  }
+}
+
+async function sendLimits(id) {
+  const lo = parseInt($('lo' + id).value, 10);
+  const hi = parseInt($('hi' + id).value, 10);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) ||
+      lo < 0 || hi > 180 || lo > hi) {
+    toast('⚠ нужно 0 ≤ min ≤ max ≤ 180');
+    return false;
+  }
+  const ok = await servoCmd('/servo/limits?id=' + id + '&lo=' + lo + '&hi=' + hi, true);
+  if (!ok) return false;
+  srv[id].lo = lo;
+  srv[id].hi = hi;
+  srv[id].target = clampInt(srv[id].target, lo, hi);
+  renderServo(id);
+  return true;
+}
+
+async function sendSlew(id) {
+  const rate = parseInt($('rate' + id).value, 10);
+  const dps = Number.isFinite(rate) ? clampInt(rate, 0, 1000) : 0;
+  const ok = await servoCmd('/servo/slew?id=' + id + '&dps=' + dps, true);
+  if (!ok) return false;
+  srv[id].slew = dps;
+  renderServo(id);
+  return true;
+}
+
+async function applyServo(id) {
+  if (!(await sendLimits(id))) return;
+  if (!(await sendSlew(id))) return;
+  toast('✅ серво ' + id + ': ' + srv[id].lo + '…' + srv[id].hi + '°, ' +
+        (srv[id].slew ? srv[id].slew + ' °/с' : 'без slew'));
+}
+
+/* Джойстик: абсолютная позиция, после отпускания остаётся последней. */
+let jx = 0, jy = 0, padActive = false;
+const joyMap = { x: 's1', y: 's2' };
+const joyInv = { x: false, y: false };
+(function restoreJoystick() {
+  const saved = store.jget('srv_joy', null);
+  if (saved) {
+    if (['s1', 's2', ''].indexOf(saved.x) >= 0) joyMap.x = saved.x;
+    if (['s1', 's2', ''].indexOf(saved.y) >= 0) joyMap.y = saved.y;
+    joyInv.x = !!saved.ix;
+    joyInv.y = !!saved.iy;
+  }
+})();
+
+function saveJoystick() {
+  store.jset('srv_joy', { x: joyMap.x, y: joyMap.y, ix: joyInv.x, iy: joyInv.y });
+}
+
+function drawKnob() {
+  const pad = $('pad');
+  const r = Math.max(1, pad.clientWidth / 2 - 16);
+  $('knob').style.transform =
+    'translate(-50%,-50%) translate(' + (jx * r).toFixed(1) + 'px,' +
+    (-jy * r).toFixed(1) + 'px)';
+  $('joyValX').textContent = jx.toFixed(2);
+  $('joyValY').textContent = jy.toFixed(2);
+}
+
+function applyJoystick() {
+  for (const ax of ['x', 'y']) {
+    const target = joyMap[ax];
+    if (!target) continue;
+    const id = (target === 's1') ? 1 : 2;
+    let v = (ax === 'x') ? jx : jy;
+    if (joyInv[ax]) v = -v;
+    const s = srv[id];
+    queueSet(id, s.lo + ((v + 1) / 2) * (s.hi - s.lo));
+  }
+}
+
+function padFromEvent(e) {
+  const pad = $('pad');
+  const rect = pad.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const rad = Math.max(1, rect.width / 2 - 16);
+  let dx = (e.clientX - cx) / rad;
+  let dy = (e.clientY - cy) / rad;
+  const m = Math.hypot(dx, dy);
+  if (m > 1) { dx /= m; dy /= m; }
+  jx = dx;
+  jy = -dy;
+  drawKnob();
+  applyJoystick();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Звук                                                               */
+/* ------------------------------------------------------------------ */
+let audioCtx = null;
+let analyser = null;
+let meterRaf = 0;
+let audioActive = false;
+
+function stopAudio() {
+  const a = $('audio');
+  try { a.pause(); } catch (e) { /* ignore */ }
+  a.removeAttribute('src');
+  try { a.load(); } catch (e) { /* ignore */ }
+  audioActive = false;
+  if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = 0; }
+  $('levelBar').style.width = '0%';
+}
+
+function startMeter() {
+  if (meterRaf) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (!analyser) {
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      const src = audioCtx.createMediaElementSource($('audio'));
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+    }
+    const buf = new Uint8Array(analyser.fftSize);
+    const step = () => {
+      if (!audioActive) { meterRaf = 0; return; }
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = (buf[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / buf.length);
+      const pct = clamp(rms * 260, 0, 100);
+      const bar = $('levelBar');
+      const cur = parseFloat(bar.style.width) || 0;
+      bar.style.width = Math.max(pct, cur * 0.82).toFixed(1) + '%';
+      meterRaf = requestAnimationFrame(step);
+    };
+    meterRaf = requestAnimationFrame(step);
+  } catch (e) {
+    /* WebAudio недоступен — останется индикация по peak из /status.json */
+  }
+}
+
+async function startAudio() {
+  if (!servedOverHttp) {
+    toast('⚠ откройте страницу с ESP32: http://<ip>:8081/');
+    return;
+  }
+  const a = $('audio');
+  if (audioActive) return;
+  a.crossOrigin = 'anonymous';
+  a.src = audioUrl();
+  audioActive = true;
+  try {
+    await a.play();
+  } catch (e) {
+    toast('⚠ браузер не запустил поток: ' + (e.message || e));
+  }
+  startMeter();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Статус / система / OTA                                             */
+/* ------------------------------------------------------------------ */
+let netIsAp = false;
+
+function fmtUptime(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h) return h + ' ч ' + String(m).padStart(2, '0') + ' мин';
+  if (m) return m + ' мин ' + String(r).padStart(2, '0') + ' с';
+  return r + ' с';
+}
+
+const STT_STATE_RU = {
+  disabled: 'отключено',
+  idle: 'ждёт слово',
+  capturing: 'слушает',
+  streaming: 'передача'
+};
+
+function onStatus(j) {
+  netIsAp = !!j.ap;
+  const badge = $('netBadge');
+  badge.textContent = netIsAp ? 'AP' : 'STA';
+  badge.classList.toggle('ap', netIsAp);
+
+  $('sysIp').textContent = String(j.ip || '—');
+  $('sysAp').textContent = netIsAp ? 'точка доступа' : 'станция';
+  $('sysRssi').textContent = num0(j.rssi) + ' dBm';
+  $('sysUptime').textContent = fmtUptime(num0(j.uptime_s));
+  $('sysHeap').textContent = Math.round(num0(j.heap) / 1024) + ' КБ';
+  $('sysSlot').textContent = String(j.slot || '—');
+  $('sysFw').textContent = String(j.fw || '—');
+  $('sysAudio').textContent =
+    num0(j.rate) + ' Гц · ' + num0(j.bits) + ' бит · ' + num0(j.frame_ms) + ' мс';
+  $('sysMic').textContent =
+    num0(j.mic_timeouts) + ' таймаутов · dma ' + num0(j.dma_ovf);
+
+  $('rtpDest').textContent = String(j.dest || '—') + ':' + num0(j.port);
+  $('rtpSsrc').textContent = '0x' + (num0(j.ssrc) >>> 0).toString(16);
+  $('rtpSent').textContent = String(num0(j.rtp_sent));
+  $('rtpErr').textContent = num0(j.rtp_errors) + ' / ' + num0(j.rtp_dropped);
+
+  const state = String(j.stt_state || 'disabled');
+  $('sttState').textContent = STT_STATE_RU[state] || state;
+  $('sttConn').textContent = j.stt_connected ? 'подключён'
+    : (j.stt_enabled ? 'нет' : '—');
+  $('sttUtts').textContent = String(num0(j.stt_utts));
+  $('sttErr').textContent = String(num0(j.stt_errors));
+  $('sttNoSpeech').textContent = String(num0(j.stt_no_speech));
+  $('sttDrop').textContent = String(num0(j.stt_stream_drop));
+
+  const text = String(j.stt_text || '');
+  $('sttText').textContent = text || '—';
+  $('sttNote').textContent = j.stt_enabled
+    ? 'Обнаружение: hey jarvis. Пока идёт передача, фраза появится здесь.'
+    : 'STT отключён: STT_WS_HOST пуст.';
+
+  const peak = num0(j.peak);
+  $('peakVal').textContent = String(Math.round(peak));
+  if (!audioActive) {
+    $('levelBar').style.width = (clamp(peak / 32768, 0, 1) * 100).toFixed(1) + '%';
+  }
+
+  $('wavLink').href = audioUrl();
+  $('sdpLink').href = apiUrl('/stream.sdp');
+}
+
+function setOta(pct, text) {
+  $('otaProg').classList.add('show');
+  $('otaFill').style.width = clamp(pct, 0, 100).toFixed(0) + '%';
+  $('otaStatus').textContent = text;
+}
+
+async function waitReboot() {
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    try {
+      const j = await fetchJson('/status.json', 1200);
+      setOta(100, '✅ обновлено: слот ' + (j.slot || '?') +
+                  ', прошивка ' + (j.fw || '?'));
+      onStatus(j);
+      markOnline();
+      otaBusy = false;
+      restartPollers();
+      return;
+    } catch (e) {
+      /* устройство ещё загружается */
+    }
+  }
+  setOta(100, '⚠ устройство не ответило за 60 с — проверьте питание и сеть');
+  otaBusy = false;
+  restartPollers();
+}
+
+function otaUpload() {
+  const files = $('otaFile').files;
+  const f = files && files[0];
+  if (!f) { toast('⚠ выберите firmware.bin'); return; }
+
+  const key = $('otaKey').value.trim();
+  store.set('ota_key', key);
+
+  stopAudio();
+  otaBusy = true;
+  restartPollers();
+  $('otaBtn').disabled = true;
+  setOta(0, '⬆ отправка ' + f.name + ' (' + Math.round(f.size / 1024) + ' КБ)…');
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', apiUrl('/ota?key=' + encodeURIComponent(key)));
+  xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    const pct = e.loaded / e.total * 100;
+    setOta(pct, '⬆ ' + pct.toFixed(0) + '% — ' + Math.round(e.loaded / 1024) +
+               ' / ' + Math.round(e.total / 1024) + ' КБ');
+  };
+
+  xhr.onload = async () => {
+    $('otaBtn').disabled = false;
+    if (xhr.status === 200) {
+      setOta(100, '✅ прошито, ждём перезагрузку…');
+      await waitReboot();
+    } else if (xhr.status === 403) {
+      setOta(0, '❌ неверный ключ');
+    } else {
+      setOta(0, '❌ HTTP ' + xhr.status + ': ' + String(xhr.responseText || '').trim());
+    }
+  };
+
+  xhr.onerror = async () => {
+    $('otaBtn').disabled = false;
+    setOta(100, '✅ соединение оборвано — устройство перезагружается?');
+    await waitReboot();
+  };
+
+  xhr.send(f);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Инициализация                                                      */
+/* ------------------------------------------------------------------ */
+function wireTabs() {
+  const buttons = document.querySelectorAll('.tab');
+  for (let i = 0; i < buttons.length; i++) {
+    buttons[i].addEventListener('click', () => showTab(buttons[i].dataset.tab));
+  }
+}
+
+function wireImu() {
+  $('resetBtn').addEventListener('click', () => {
+    if (!haveEye) { toast('⚠ данных IMU ещё нет'); return; }
+    qRef = qS.slice();
+    $('clearBtn').disabled = false;
+    haveAngles = false;
+    toast('🔄 углы обнулены (смещение только в браузере)');
+  });
+  $('clearBtn').addEventListener('click', () => {
+    qRef = null;
+    $('clearBtn').disabled = true;
+    haveAngles = false;
+  });
+  $('axisBtn').addEventListener('click', () => $('axisPanel').classList.toggle('show'));
+  $('swapXY').addEventListener('click', () => swapAxes('x', 'y'));
+  $('swapYZ').addEventListener('click', () => swapAxes('y', 'z'));
+  $('swapXZ').addEventListener('click', () => swapAxes('x', 'z'));
+  $('resetAxesBtn').addEventListener('click', () => {
+    axisMap = { x: 'x', y: 'y', z: 'z' };
+    invertAxis = { x: false, y: false, z: false };
+    $('invertX').checked = false;
+    $('invertY').checked = false;
+    $('invertZ').checked = false;
+    saveAxes();
+    updateAxisChrome();
+  });
+  for (const ax of ['x', 'y', 'z']) {
+    const el = $('invert' + ax.toUpperCase());
+    el.addEventListener('change', () => {
+      invertAxis[ax] = el.checked;
+      saveAxes();
+      updateAxisChrome();
+    });
+  }
+  $('invertX').checked = invertAxis.x;
+  $('invertY').checked = invertAxis.y;
+  $('invertZ').checked = invertAxis.z;
+  updateAxisChrome();
+}
+
+function wireServos() {
+  for (const id of [1, 2]) {
+    const sl = $('sl' + id);
+    sl.addEventListener('input', () => queueSet(id, +sl.value));
+    $('set' + id).addEventListener('click', () => queueSet(id, +sl.value));
+    $('minus' + id).addEventListener('click', () => queueSet(id, srv[id].target - 1));
+    $('plus' + id).addEventListener('click', () => queueSet(id, srv[id].target + 1));
+    $('lo' + id).addEventListener('change', () => { sendLimits(id); });
+    $('hi' + id).addEventListener('change', () => { sendLimits(id); });
+    $('rate' + id).addEventListener('change', () => { sendSlew(id); });
+    $('off' + id).addEventListener('change', () => {
+      const off = $('off' + id);
+      if (off.checked) {
+        $('rate' + id).value = '0';
+      } else if (parseInt($('rate' + id).value, 10) === 0) {
+        $('rate' + id).value = '60';
+      }
+      sendSlew(id);
+    });
+    $('apply' + id).addEventListener('click', () => { applyServo(id); });
+  }
+
+  const pad = $('pad');
+  pad.addEventListener('pointerdown', (e) => {
+    padActive = true;
+    try { pad.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    padFromEvent(e);
+    e.preventDefault();
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (!padActive) return;
+    padFromEvent(e);
+    e.preventDefault();
+  });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    pad.addEventListener(t, () => { padActive = false; });
+  }
+  pad.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  $('mapX').value = joyMap.x;
+  $('mapY').value = joyMap.y;
+  $('invX').checked = joyInv.x;
+  $('invY').checked = joyInv.y;
+  $('joyValX').textContent = jx.toFixed(2);
+  $('joyValY').textContent = jy.toFixed(2);
+
+  $('mapX').addEventListener('change', () => {
+    joyMap.x = $('mapX').value;
+    if (joyMap.x && joyMap.x === joyMap.y) {
+      joyMap.y = (joyMap.x === 's1') ? 's2' : 's1';
+      $('mapY').value = joyMap.y;
+    }
+    saveJoystick();
+  });
+  $('mapY').addEventListener('change', () => {
+    joyMap.y = $('mapY').value;
+    if (joyMap.y && joyMap.y === joyMap.x) {
+      joyMap.x = (joyMap.y === 's1') ? 's2' : 's1';
+      $('mapX').value = joyMap.x;
+    }
+    saveJoystick();
+  });
+  $('invX').addEventListener('change', () => {
+    joyInv.x = $('invX').checked;
+    saveJoystick();
+    applyJoystick();
+  });
+  $('invY').addEventListener('change', () => {
+    joyInv.y = $('invY').checked;
+    saveJoystick();
+    applyJoystick();
+  });
+
+  $('centerBtn').addEventListener('click', () => {
+    jx = 0;
+    jy = 0;
+    drawKnob();
+    applyJoystick();
+  });
+
+  $('homeBtn').addEventListener('click', async () => {
+    if (!(await servoCmd('/servo/home', true))) return;
+    jx = 0;
+    jy = 0;
+    drawKnob();
+    for (const id of [1, 2]) {
+      pending[id] = null;
+      srv[id].target = 90;
+      srv[id].localUntil = performance.now() + 900;
+      renderServo(id);
+    }
+    toast('🏠 оба сервопривода в 90°');
+  });
+}
+
+function wireAudio() {
+  $('playBtn').addEventListener('click', startAudio);
+  $('stopBtn').addEventListener('click', () => {
+    stopAudio();
+    toast('■ поток остановлен — адрес освобождён для VLC');
+  });
+}
+
+function wireSystem() {
+  $('otaBtn').addEventListener('click', otaUpload);
+}
+
+function init() {
+  wireTabs();
+  wireImu();
+  wireServos();
+  wireAudio();
+  wireSystem();
+
+  $('otaKey').value = store.get('ota_key', '');
+  $('wavLink').href = audioUrl();
+  $('sdpLink').href = apiUrl('/stream.sdp');
+
+  if (!servedOverHttp) {
+    $('fileHint').classList.add('show');
+    $('connText').textContent = 'откройте с ESP32';
+  } else {
+    $('connText').textContent = host + ' · подключение…';
+  }
+
+  recalcEye();
+  requestAnimationFrame(frame);
+
+  showTab(store.get('tab', 'imu'), false);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(eyeTimer);
+      clearTimeout(srvTimer);
+      clearTimeout(statTimer);
+    } else {
+      restartPollers();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    recalcEye();
+    drawKnob();
+  });
+
+  /* Экран не должен гаснуть, пока открыта панель. */
+  const keepAwake = () => {
+    try {
+      if ('wakeLock' in navigator && navigator.wakeLock) {
+        navigator.wakeLock.request('screen').catch(() => {});
+      }
+    } catch (e) { /* ignore */ }
+  };
+  document.addEventListener('pointerdown', keepAwake, { once: true });
+}
+
+init();
+</script>
+</body>
+</html>

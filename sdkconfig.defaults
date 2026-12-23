@@ -1,0 +1,47 @@
+# ESP32-S3 N16R8 / INMP441 streamer
+
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# ESP-IDF defaults to 160 MHz on the ESP32-S3. PlatformIO's board_build.f_cpu
+# only applies to the Arduino framework, so the clock is selected here.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# ESP-IDF defaults to -Og when nothing selects an optimization level, which
+# grows the image by ~10% (TFLite is the bulk). Pin -Os like the earlier builds.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# GPIO20 is the I2S data pin on this board, so the native USB-Serial-JTAG
+# console must stay disabled. Logs/flashing go through UART0 (the "UART" port).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+# The default secondary console is USB-Serial-JTAG on GPIO19/20.
+# GPIO20 is the I2S data pin here, so disable the secondary console.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG is not set
+# Also keep the USB-Serial-JTAG PHY clock off in the application so the
+# GPIO19/20 pads belong to the I2S peripheral.
+# CONFIG_USJ_ENABLE_USB_SERIAL_JTAG is not set
+
+# 1 ms tick: 20 ms audio framing and short socket/queue timeouts.
+CONFIG_FREERTOS_HZ=1000
+
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_ESP_TASK_WDT_PANIC=n
+
+# Two HTTP servers (audio + control) plus the UDP RTP socket.
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# Octal PSRAM on the N16R8 (8 MB). Used for the 320 KiB STT ring and TFLite
+# fallback allocations.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# FreeRTOS run-time stats: per-task CPU usage reported by src/cpu_stats.c.
+# GENERATE selects USE_TRACE_FACILITY and the formatting functions; the ESP
+# timer gives microsecond resolution (uint32 counter, wraps every ~71 min,
+# the reporter only uses deltas). Set CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+# back to n to drop the per-context-switch counter update entirely.
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
