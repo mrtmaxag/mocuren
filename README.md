@@ -794,10 +794,6 @@ tools/
   gen_web_ui.py           src/web/index.html -> src/web_ui_html.c
   pio_gen_web.py          PlatformIO pre-build hook that runs the generator
 README.ru.md              short Russian guide: pins, files, build, usage
-SPEAKER_PLAN.md           speaker/Max98357A design, API, tests and decisions
-STT_PLAN.md               wake-word + transcribe-server design/decisions
-EYE_PORT_PLAN.md          MPU6050 / servo port from the Arduino sketch
-PLAN.md                   design notes / decisions
 model/hey_jarvis.tflite   pre-trained microWakeWord v2 bring-up model
 ```
 
