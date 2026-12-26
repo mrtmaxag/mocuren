@@ -50,6 +50,9 @@ void stt_ws_notify_wake(void);
 /* Snapshot for the status page. Safe from any task. */
 void stt_ws_get_status(stt_ws_status_t *out);
 
+/* Capture state only; no snapshot copy. Safe from any task. */
+stt_ws_state_t stt_ws_get_state(void);
+
 /* Human-readable state name (for logs and the status page). */
 const char *stt_ws_state_name(stt_ws_state_t state);
 

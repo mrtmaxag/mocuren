@@ -21,6 +21,7 @@
 #include "audio_block.h"
 #include "eye.h"
 #include "eye_http.h"
+#include "lcd_http.h"
 #include "ota_http.h"
 #include "rtp_stream.h"
 #include "servo_http.h"
@@ -438,8 +439,11 @@ esp_err_t http_stream_start(void)
     /* /, /status, /status.json, /stream.sdp, /eye.json, /servo.json,
      * /servo.html, /servo, /servo/limits, /servo/slew, /servo/home,
      * POST /ota, /ota.html, /speaker.json, /speaker/beep, /speaker/play,
-     * /speaker/stop, /speaker/volume, /speaker/config, /speaker.html: 20. */
-    ctrl_cfg.max_uri_handlers = 24;
+     * /speaker/stop, /speaker/volume, /speaker/config, /speaker.html,
+     * /lcd.json, /lcd/show, /lcd/status, /lcd/off, /lcd/backlight,
+     * /lcd/rotation, /images.json, POST /images/upload, POST /images/delete:
+     * 29. Leave room for future endpoints. */
+    ctrl_cfg.max_uri_handlers = 40;
     ctrl_cfg.stack_size = HTTP_TASK_STACK_BYTES;
     ctrl_cfg.task_priority = HTTP_CTRL_TASK_PRIO;
     ctrl_cfg.core_id = 0;
@@ -480,6 +484,11 @@ esp_err_t http_stream_start(void)
     ui_err = ota_http_register(s_ctrl_server);
     if (ui_err != ESP_OK) {
         ESP_LOGW(TAG, "OTA endpoint unavailable: %s", esp_err_to_name(ui_err));
+    }
+    ui_err = lcd_http_register(s_ctrl_server);
+    if (ui_err != ESP_OK) {
+        ESP_LOGW(TAG, "display endpoints incomplete: %s",
+                 esp_err_to_name(ui_err));
     }
 
     httpd_config_t audio_cfg = HTTPD_DEFAULT_CONFIG();

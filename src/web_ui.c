@@ -19,8 +19,13 @@ static esp_err_t ui_page_handler(httpd_req_t *req)
     /* The page talks to the firmware, so a cached copy after an OTA would be
      * wrong more often than not. */
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, (const char *)web_ui_html,
-                           (ssize_t)web_ui_html_len);
+    const esp_err_t err = httpd_resp_send(req, (const char *)web_ui_html,
+                                          (ssize_t)web_ui_html_len);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "page send failed (%u bytes): %s",
+                 (unsigned)web_ui_html_len, esp_err_to_name(err));
+    }
+    return err;
 }
 
 esp_err_t web_ui_register(httpd_handle_t server)

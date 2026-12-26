@@ -11,6 +11,10 @@ join a Wi-Fi network, and publish the audio in two ways:
   finite HTTP WAV files from a small local server, and built-in tones. Finite
   files play once and stop at EOF; a dropped HTTP connection resumes with
   `Range`.
+* **Round display** — a GC9A01 240×240 RGB565 LCD on SPI2 shows a live
+  dashboard (IP, numeric RSSI, idle/listening/playing state) and PNG images
+  stored on a 2 MB `images` SPIFFS partition. Images are uploaded, listed and
+  deleted through the control server or the web UI.
 
 A small HTTP status page and an on-device SDP file are included.
 
@@ -100,6 +104,32 @@ microphone keeps I2S0 (`I2S_NUM_AUTO`). Board testing found that a weak 5 V supp
 leads and a bulk capacitor near the amp. GPIO47 is the amp data out of the
 ESP32; it is not a microphone pin.
 
+### GC9A01 240×240 round LCD (SPI2)
+
+| GC9A01 | ESP32-S3 | Note |
+| --- | --- | --- |
+| VCC | 3V3 | 3.3 V only |
+| GND | GND | common ground |
+| SCL / SCK | GPIO12 | SPI clock |
+| SDA / MOSI | GPIO13 | SPI data → panel |
+| CS | GPIO10 | chip select |
+| DC | GPIO11 | data/command |
+| RST | GPIO6 | hardware reset, active low |
+| BLK / BL | GPIO15 | backlight, LEDC PWM |
+
+There is no MISO; the panel is write-only and the SPI bus is configured with
+MISO = -1. The backlight uses LEDC timer 1 / channel 2, leaving timer 0 and
+channels 0–1 for the two servos. The 240×240 RGB565 framebuffer is **115,200
+bytes** and is allocated once in PSRAM. The SPI panel driver can DMA directly
+from PSRAM (`LCD_PSRAM_DMA_DIRECT 1`); if a particular module or PSRAM timing
+makes that unreliable, set it to 0 to use internal DMA bounce buffers.
+
+The panel setup uses the standard GC9A01 vendor sequence with BGR colour order
+and inversion enabled. If a module shows swapped red/blue or inverted colours,
+change `LCD_MADCTL_BGR` or `LCD_INVERT_COLORS` in `include/lcd_config.h`.
+The SPI clock defaults to 40 MHz; this is a config constant, not a runtime
+setting.
+
 ---
 
 ## Build and flash
@@ -133,9 +163,18 @@ ESP32; it is not a microphone pin.
 
    (or `pio run` and use your usual upload command). Monitor speed 115200.
 
+   The display firmware adds the **`images`** partition (2 MB SPIFFS at
+   `0xA10000`). The partition table cannot be updated by the OTA handler, so
+   the first flash after this change must go over USB (`pio run -t upload`).
+   A fresh partition is formatted automatically on the first mount. The OTA
+   slots, NVS and wake-word `model` partition are unchanged; about 4 MB of the
+   16 MB flash remains unassigned for future use.
+
 3. The boot log prints the audio format, RTP destination and the IP address.
    Open `http://<ip>:8081/` for the control UI (orientation, servos, audio,
-   system/OTA). The dense text status page moved to `/status`.
+   screen, system/OTA). The dense text status page moved to `/status`.
+   The LCD boots to its status dashboard; an image selected from the UI is
+   displayed until another request, but it is not restored after a reboot.
 
 The firmware targets ESP-IDF 6.1, where the legacy `driver/i2s.h` API no
 longer exists; the code uses the new `driver/i2s_std.h` driver.
@@ -216,6 +255,30 @@ Runtime values are in NVS namespace `spk`: `vol` (written 2 s after the last
 change), `url`, `base`, `grp` and `port` (written only when the value changes).
 The 5 s stats suffix is `spk=<state>/<source>/<vol>/<under>/<over>`.
 
+### Display settings
+
+`include/lcd_config.h` controls the panel, framebuffer and image store:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `LCD_PIN_SCLK` / `MOSI` / `CS` / `DC` / `RST` / `BL` | 12 / 13 / 10 / 11 / 6 / 15 | GC9A01 wiring |
+| `LCD_SPI_CLOCK_HZ` | 40 MHz | SPI panel clock |
+| `LCD_PSRAM_DMA_DIRECT` | 1 | DMA directly from the PSRAM framebuffer |
+| `LCD_MADCTL_BGR` / `LCD_INVERT_COLORS` | 1 / 1 | panel colour order / inversion |
+| `LCD_BL_DEFAULT` | 100 | boot backlight brightness (0–100); NVS `lcd/bright` overrides |
+| `LCD_BL_INVERT` | 0 | 1 if the module's BLK pin is active low |
+| `LCD_DEFAULT_ROTATION` | 0 | 0–3; NVS `lcd/rot` overrides |
+| `LCD_IMG_MAX_BYTES` | 512 KiB | upload limit per PNG |
+| `LCD_IMG_NAME_MAX` | 26 | maximum file-name characters including `.png` |
+| `LCD_STATUS_PERIOD_MS` | 1000 | dashboard refresh interval while it is on screen |
+
+The framebuffer is allocated in PSRAM; `pngle`'s one-time decoder object is
+allocated during LCD init and its per-image working buffers come from a fixed
+12 KiB PSRAM arena, so displaying an image does not allocate heap memory.
+Runtime display values are stored in NVS namespace `lcd`: `bright` (0–100)
+and `rot` (0–3). The image files themselves live on the 2 MB `images` SPIFFS
+partition mounted at `/img`.
+
 ### Flash / board options
 
 `board_build.flash_size` and `board_upload.flash_size` are set to 16 MB, and
@@ -224,9 +287,9 @@ The 5 s stats suffix is `spk=<state>/<source>/<vol>/<under>/<over>`.
 overrides. Octal PSRAM is enabled in `sdkconfig.defaults`; the STT ring and
 utterance buffers live there.
 
-The STT build uses a custom `partitions.csv`: **4 MB factory app + 2 MB
-`model` partition** for the wake-word TFLite model. The app is currently
-~1.28 MB, well inside 4 MB.
+The build uses a custom `partitions.csv`: two 4 MB OTA app slots, a 2 MB
+`model` partition for the wake-word TFLite model, and the 2 MB `images`
+SPIFFS partition. The app is currently ~1.36 MB, well inside 4 MB.
 
 The CPU runs at **240 MHz** (`CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240` in
 `sdkconfig.defaults`). ESP-IDF defaults the S3 to 160 MHz; PlatformIO's
@@ -415,6 +478,21 @@ active. Speaker buttons request an immediate refresh. `/speaker.json` reports
 | 8081 | `/speaker/config` | `?base=..&url=..&group=..&port=..` (all optional, persisted) |
 | 8081 | `/speaker/beep` | `?f=100..8000&ms=20..2000` test tone |
 | 8081 | `/speaker.html` | fallback speaker page (volume, beep, base + file name, RTP settings) |
+| 8081 | `/lcd.json` | display ready/mode/busy/image/error, brightness, rotation, IP/RSSI/state and storage bytes |
+| 8081 | `/lcd/show` | `?name=face.png` decode a stored image and show it |
+| 8081 | `/lcd/status` | show the live IP/RSSI/activity dashboard |
+| 8081 | `/lcd/off` | blank the display (backlight stays at its setting) |
+| 8081 | `/lcd/backlight` | `?v=0..100`; immediate, saved to NVS `lcd/bright` |
+| 8081 | `/lcd/rotation` | `?r=0..3` (0/90/180/270°); saved to NVS `lcd/rot` |
+| 8081 | `/images.json` | list stored PNG names/sizes and SPIFFS total/used/free bytes |
+| 8081 | `POST /images/upload` | `?name=face.png`, raw PNG body (max 512 KiB, 240×240) |
+| 8081 | `POST /images/delete` | `?name=face.png` remove a stored image |
+
+The display and image endpoints are open on the LAN, like the servo/speaker
+controls; they are not protected by `OTA_KEY`. Uploads are checked by the PNG
+signature and IHDR dimensions before replacing a file. The browser UI
+center-crops and scales the selected image to 240×240 before upload; an image
+uploaded with curl must already be 240×240.
 
 The status page shows IP, RSSI, uptime, rate, RTP/HTTP/I2S counters (including
 I2S resyncs), peak level, free heap and the STT state / last transcript.
@@ -430,13 +508,14 @@ while audio is streaming because the audio and control servers are separate.
 ## Web UI
 
 `http://<ip>:8081/` is a single self-contained page served from flash; it has
-four tabs and no external assets or CDN requests:
+five tabs and no external assets or CDN requests:
 
 | Tab | What it does |
 | --- | --- |
 | Ориентация | 3D cube + eye preview, roll/pitch/yaw, `\|a\|`, gyro, impact flash. Polls `/eye.json` every 50 ms when the speaker is idle (2 s while a speaker source is active) |
 | Сервоприводы | angle readout, limit-bounded sliders, ±1 steps, limits/slew form, joystick, home/centre. Polls `/servo.json` every 200 ms |
 | Звук | play/stop the live `:8080/audio.wav`, level meter, RTP/SDP links, STT state and last transcript, plus the «Динамик» speaker card (volume, beep, RTP/HTTP source, media-server base and `.wav` file list) |
+| Экран | display mode/image/activity/IP/RSSI, brightness and rotation controls, PNG upload (center-cropped in the browser to 240×240), stored-image list with Show/Delete. Polls `/lcd.json` every 1 s while visible |
 | Система | IP/AP/RSSI/heap/uptime/slot/fw, counters, firmware upload with progress |
 
 Notes:
@@ -463,6 +542,10 @@ Notes:
   server sends CORS); the ESP plays the selection by name. Playback refuses a
   stale list that belongs to another base, so a removed file is not requested
   by accident. RTP plays without a server/file selection.
+- The «Экран» tab lists `/images.json` when the tab opens. A file is decoded
+  in the browser, center-cropped to a square, scaled to 240×240 and uploaded
+  as PNG. The firmware stores it under `/img`; «Показать» calls `/lcd/show`,
+  and images are not restored after a reboot (the status dashboard returns).
 - The OTA tab posts the chosen `.bin` to `/ota?key=...`, shows upload progress,
   then waits up to 60 s for `/status.json` and reports the new `slot`. Polling
   is suspended during the upload so it cannot compete with the flash write.
@@ -677,6 +760,26 @@ ramp and handles queued boot/wake/beep tones. Volume is written to NVS after a
 2 s quiet period; URL/base/RTP config changes are persisted only when they
 actually change.
 
+The display is another independent path:
+
+```
+ /img/<name>.png ──► pngle decoder ──► PSRAM framebuffer (115,200 B)
+                                                │
+ status dashboard (IP/RSSI/state, 1 Hz) ────────┤
+                                                ▼
+                                       SPI2 DMA ──► GC9A01
+```
+
+The low-priority `lcd` task (core 0, priority 2) owns the panel and the
+framebuffer. In status mode it repaints the dashboard once per second; showing
+a PNG decodes the file into the same framebuffer and then flushes the full
+frame (about 23 ms at 40 MHz). All SPIFFS access is serialized with a mutex,
+because the upload/list/delete HTTP handlers use the same filesystem while the
+display task reads an image. The PNG decoder's per-image buffers come from a
+fixed 12 KiB PSRAM arena, and the framebuffer, PNG read buffer, upload buffer
+and decoder object are all allocated once in PSRAM during init. There are no
+heap allocations while decoding or flushing a frame.
+
 ### RTP packet layout
 
 ```
@@ -723,6 +826,13 @@ packet below one Ethernet MTU if the sample rate/frame size is changed.
 | Speaker source retries forever and never stops | A missing/404 or permanently corrupt file is not EOF; it retries with backoff until `/speaker/stop`. A valid finite file stops at EOF. Check the URL/name and `net_err` |
 | Audio on the speaker becomes choppy after a wake when the ASR server is down | The STT client now tries at most 5 short connects per utterance and then pauses for 60 s (`stt_server_down`); wake events during the pause are ignored. Check `stt_conn_fail` and make sure `STT_WS_HOST` is reachable. If the server is healthy and glitches remain, close extra UI clients and test with slower polling / a larger HTTP buffer |
 | No incoming RTP in the speaker | `play?src=rtp`; UDP 5004 open; sender must use 16 kHz mono L16 with payload type 11; check `rtp_lost`/`rtp_pkts` |
+| Display stays black | Check 3.3 V/GND, BLK on GPIO15 and the boot log (`lcd:` lines); verify `/lcd.json` reports `ready:true`, and that brightness (`/lcd/backlight?v=100`) is not 0 |
+| Display colours swapped or inverted | Change `LCD_MADCTL_BGR` / `LCD_INVERT_COLORS` in `include/lcd_config.h` |
+| Display text is mirrored | Change the four `LCD_MADCTL_ROT0..3` values in `include/lcd_config.h`; the defaults follow the Adafruit GC9A01A convention |
+| `/images*` answers 503 | The `images` partition is missing; flash the updated partition table over USB (`pio run -t upload`) once |
+| Upload is rejected | The browser crops to 240×240 automatically; for curl uploads the PNG must already be 240×240, valid PNG, and at most 512 KiB |
+| Image show fails | Check `/lcd.json` `error` and the serial log; confirm the file is listed by `/images.json`; 16-bit/interlaced PNGs are supported by pngle, but the canvas is still 240×240 |
+| Display DMA/PSRAM corruption | Set `LCD_PSRAM_DMA_DIRECT 0` in `include/lcd_config.h` to use internal bounce buffers |
 | Build cannot write `~/.platformio` | Set `PLATFORMIO_CORE_DIR` to a writable core directory (see Build section) |
 
 ---
@@ -756,6 +866,10 @@ include/
   cpu_stats.h             CPU usage reporter API
   ota_http.h              OTA upload endpoint
   web_ui.h                GET / handler for the embedded control page
+  lcd_config.h            GC9A01 pins, SPI/PSRAM, backlight, image-store limits
+  lcd.h                   display task API, mode and status snapshot
+  lcd_images.h            SPIFFS image-store mount/lock/name helpers
+  lcd_http.h              /lcd* and /images* endpoint registration
   wifi_sta.h / mic_i2s.h / rtp_stream.h / http_stream.h
 src/
   main.c                  init order + 5 s stats log
@@ -776,6 +890,11 @@ src/
   servo_http.c            /servo*, /servo.json, /servo.html
   ota_http.c              POST /ota firmware upload + /ota.html
   cpu_stats.c             per-task CPU usage table (FreeRTOS run-time stats)
+  lcd.c                   GC9A01 driver, PSRAM framebuffer, status dashboard, PNG decode
+  lcd_images.c            images SPIFFS mount, mutex, name validation, delete/exists
+  lcd_http.c              /lcd* and /images* handlers (list, upload, delete)
+  lcd_font.h              8x8 public-domain bitmap font for the dashboard
+  pngle.c / pngle.h       vendored MIT PNG decoder (static working pool)
   web_ui.c                serves the embedded page as GET /
   web_ui_html.c           generated byte array of src/web/index.html (do not edit)
   web/index.html          single-page control UI: HTML + CSS + JS, edited here
@@ -793,6 +912,7 @@ tools/
   test_spk_ring.c         host-side test for the speaker jitter ring
   gen_web_ui.py           src/web/index.html -> src/web_ui_html.c
   pio_gen_web.py          PlatformIO pre-build hook that runs the generator
+third_party/pngle/LICENSE  pngle licence
 README.ru.md              short Russian guide: pins, files, build, usage
 model/hey_jarvis.tflite   pre-trained microWakeWord v2 bring-up model
 ```
@@ -803,14 +923,16 @@ model/hey_jarvis.tflite   pre-trained microWakeWord v2 bring-up model
 
 * Firmware builds cleanly with ESP-IDF 6.1 / PlatformIO 8.0.0 and
   `-Wall -Wextra` produced **no project warnings**. Current size with the STT
-  stack, eye (MPU6050), servos, speaker stack and embedded web UI:
-  **139,692 B RAM (42.6 %)** and **1,277,307 B flash (30.5 % of the 4 MB app
-  partition)**; the embedded page is 67,363 bytes in flash, not RAM.
+  stack, eye (MPU6050), servos, speaker stack, GC9A01 display and embedded web
+  UI: **141,888 B RAM (43.3 %)** and **1,361,499 B flash (32.5 % of the 4 MB
+  app partition)**; the embedded page is 79,847 bytes in flash, not RAM.
 * Host-side checks: `tools/test_spk_ring.c` passes in normal and sanitizer
   builds; `tools/media_server.py` was verified with curl for `/files` JSON/CORS,
   full download, Range 206 + `Content-Range`, and 416; generated page and
-  `/speaker.html` JavaScript pass `node --check`; the `SPK_ENABLE=0` syntax
-  check passes for the speaker modules.
+  `/speaker.html` JavaScript pass `node --check`; the new «Экран» JavaScript
+  passes `node --check`; the `SPK_ENABLE=0` syntax check passes for the
+  speaker modules. The vendored pngle decoder decoded a generated 240×240
+  RGBA PNG on the host (57,600 pixel callbacks) with its static working pool.
 * Host-side receiver path verified with a synthetic RTP stream:
   `ffmpeg` + SDP → 16 kHz mono WAV, VLC + SDP (via `--demux=avformat`) decodes
   16 kHz mono, and `tools/rtp_record.py` produces a correct 3 s WAV.
@@ -820,6 +942,10 @@ model/hey_jarvis.tflite   pre-trained microWakeWord v2 bring-up model
   still need the Phase 5b/5c checklists in
   [`SPEAKER_PLAN.md`](SPEAKER_PLAN.md); mic alignment and real Wi-Fi loss are
   also best checked on the board.
+* The GC9A01 path has been compiled and its decoder tested on the host, but
+  the panel, PSRAM direct DMA, backlight PWM, browser upload/delete flow and
+  status dashboard still need on-board verification. Flash the new partition
+  table over USB once before testing `/images*`.
 
 
 ---

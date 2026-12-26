@@ -85,6 +85,12 @@ main{padding:0 10px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btnrow{display:flex;gap:8px;margin-top:9px}
 .btnrow .btn{margin-top:0;flex:1}
+.imgrow{display:flex;align-items:center;gap:7px;margin-top:9px;flex-wrap:wrap}
+.imgname{flex:1 1 90px;min-width:0;overflow:hidden;text-overflow:ellipsis;
+         white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+         font-size:12px;color:#dbe6f1}
+.imgsize{color:var(--dim);font-size:11px}
+.imgbtn{width:auto;flex:0 0 auto;margin-top:0;padding:5px 9px;font-size:11.5px}
 .banner{display:none;margin-top:10px;padding:8px 10px;border-radius:8px;font-size:12.5px;
         line-height:1.4;border:1px solid transparent}
 .banner.show{display:block}
@@ -177,6 +183,7 @@ audio{width:100%;margin-top:10px}
   <button class="tab active" data-tab="imu">Ориентация</button>
   <button class="tab" data-tab="srv">Сервоприводы</button>
   <button class="tab" data-tab="audio">Звук</button>
+  <button class="tab" data-tab="lcd">Экран</button>
   <button class="tab" data-tab="sys">Система</button>
 </nav>
 
@@ -415,6 +422,58 @@ audio{width:100%;margin-top:10px}
   </div>
 </section>
 
+<section id="tab-lcd" class="tabpanel">
+  <div class="card">
+    <h2>Экран GC9A01</h2>
+    <div class="rows">
+      <span class="lbl">Режим</span><span class="val" id="lcdMode">—</span>
+      <span class="lbl">Изображение</span><span class="val" id="lcdImage">—</span>
+      <span class="lbl">Состояние</span><span class="val" id="lcdActivity">—</span>
+      <span class="lbl">IP / RSSI</span><span class="val" id="lcdNet">—</span>
+      <span class="lbl">Хранилище</span><span class="val" id="lcdStorage">—</span>
+    </div>
+    <div id="lcdError" class="hint" style="color:#f5c26b"></div>
+    <div class="row">
+      <label for="lcdBright">Яркость</label>
+      <input type="range" id="lcdBright" min="0" max="100" step="1" value="100">
+      <span id="lcdBrightVal" style="min-width:2.6em;text-align:right">—</span>
+    </div>
+    <div class="row">
+      <label for="lcdRot">Поворот</label>
+      <select id="lcdRot">
+        <option value="0">0°</option>
+        <option value="1">90°</option>
+        <option value="2">180°</option>
+        <option value="3">270°</option>
+      </select>
+    </div>
+    <div class="btnrow">
+      <button id="lcdStatusBtn" class="btn primary">📊 Статус</button>
+      <button id="lcdOffBtn" class="btn">⬛ Чёрный экран</button>
+    </div>
+    <div class="hint">После загрузки открывается статус-экран с IP, RSSI и
+      состоянием (idle / listening / playing). Выбранное изображение не
+      восстанавливается после перезагрузки — снова откроется статус.</div>
+  </div>
+
+  <div class="card">
+    <h2>Изображения (PNG)</h2>
+    <div class="row"><input type="file" id="lcdFile" accept="image/png" style="font-size:12px;flex:1"></div>
+    <div class="row">
+      <label style="flex:1">Имя
+        <input type="text" id="lcdName" maxlength="26" placeholder="face.png"
+               style="width:100%" autocomplete="off"></label>
+    </div>
+    <div class="btnrow">
+      <button id="lcdUploadBtn" class="btn blue">⬆ Загрузить</button>
+      <button id="lcdReloadBtn" class="btn">↻ Список</button>
+    </div>
+    <div id="lcdNote" class="hint">Картинка обрезается по центру до квадрата
+      и масштабируется до 240×240 прямо в браузере.</div>
+    <div id="lcdImages"></div>
+  </div>
+</section>
+
 <section id="tab-sys" class="tabpanel">
   <div class="card">
     <h2>Устройство</h2>
@@ -450,6 +509,8 @@ audio{width:100%;margin-top:10px}
       <a href="/status.json">status.json</a> ·
       <a href="/eye.json">eye.json</a> ·
       <a href="/servo.json">servo.json</a> ·
+      <a href="/lcd.json">lcd.json</a> ·
+      <a href="/images.json">images.json</a> ·
       <a href="/servo.html">старая страница серво</a> ·
       <a href="/ota.html">старая страница OTA</a>
     </div>
@@ -555,7 +616,7 @@ function markOffline() {
 /* ------------------------------------------------------------------ */
 /*  Вкладки и опросы                                                   */
 /* ------------------------------------------------------------------ */
-const TABS = ['imu', 'srv', 'audio', 'sys'];
+const TABS = ['imu', 'srv', 'audio', 'lcd', 'sys'];
 let activeTab = 'imu';
 let pollGen = 0;
 let otaBusy = false;
@@ -563,6 +624,7 @@ let eyeTimer = 0;
 let srvTimer = 0;
 let statTimer = 0;
 let spkTimer = 0;
+let lcdTimer = 0;
 let spkStreaming = false;
 let spkKick = false;
 
@@ -586,6 +648,7 @@ function restartPollers() {
   clearTimeout(srvTimer); srvTimer = 0;
   clearTimeout(statTimer); statTimer = 0;
   clearTimeout(spkTimer); spkTimer = 0;
+  clearTimeout(lcdTimer); lcdTimer = 0;
   /* While an OTA upload runs the control server is busy writing flash; extra
    * connections would only time out (and could evict the upload socket through
    * lru_purge), so polling stays off until the device is back. */
@@ -593,6 +656,10 @@ function restartPollers() {
   if (activeTab === 'imu') eyeLoop(pollGen);
   if (activeTab === 'srv') srvLoop(pollGen);
   if (activeTab === 'audio') spkLoop(pollGen);
+  if (activeTab === 'lcd') {
+    lcdLoop(pollGen);
+    lcdLoadImages();
+  }
   statLoop(pollGen);
 }
 
@@ -651,6 +718,20 @@ function spkLoop(gen) {
       if (gen === pollGen && activeTab === 'audio' && !document.hidden) {
         spkTimer = setTimeout(() => spkLoop(gen),
                               spkKick ? 0 : (spkStreaming ? 2000 : 500));
+      }
+    });
+}
+
+function lcdLoop(gen) {
+  clearTimeout(lcdTimer);
+  lcdTimer = 0;
+  if (gen !== pollGen || activeTab !== 'lcd' || document.hidden || !host) return;
+  fetchJson('/lcd.json', 1200)
+    .then((j) => { onLcd(j); markOnline(); })
+    .catch(markOffline)
+    .finally(() => {
+      if (gen === pollGen && activeTab === 'lcd' && !document.hidden) {
+        lcdTimer = setTimeout(() => lcdLoop(gen), 1000);
       }
     });
 }
@@ -1705,6 +1786,247 @@ function wireSpeaker() {
   }
 }
 
+/* Экран GC9A01: /lcd.json, /lcd/*, /images* ------------------------ */
+const LCD_MODE_RU = { status: 'статус', image: 'изображение', blank: 'чёрный' };
+const LCD_STATE_RU = { idle: 'простой', listening: 'слушает', playing: 'играет' };
+
+function onLcd(j) {
+  const mode = String(j.mode || '');
+  $('lcdMode').textContent =
+    (LCD_MODE_RU[mode] || mode || '—') + (j.busy ? ' · занят' : '');
+  if (j.ready === false) $('lcdMode').textContent = 'недоступен';
+  $('lcdImage').textContent = j.image ? String(j.image) : '—';
+  const state = String(j.state || '');
+  $('lcdActivity').textContent = LCD_STATE_RU[state] || state || '—';
+
+  const rssi = num0(j.rssi, -127);
+  $('lcdNet').textContent = String(j.ip || '—') + ' · ' +
+    (rssi > -127 ? rssi + ' дБм' : '—');
+
+  if (j.storage_ready) {
+    $('lcdStorage').textContent =
+      Math.round(num0(j.used) / 1024) + ' / ' +
+      Math.round(num0(j.total) / 1024) + ' КиБ';
+  } else {
+    $('lcdStorage').textContent = 'недоступно';
+  }
+  $('lcdError').textContent = j.error ? '⚠ ' + String(j.error) : '';
+
+  const bright = clampInt(num0(j.brightness, 100), 0, 100);
+  const bs = $('lcdBright');
+  if (document.activeElement !== bs) bs.value = String(bright);
+  $('lcdBrightVal').textContent = bright + '%';
+
+  const rot = clampInt(num0(j.rotation, 0), 0, 3);
+  const rs = $('lcdRot');
+  if (document.activeElement !== rs) rs.value = String(rot);
+}
+
+async function lcdSync() {
+  if (!host) return;
+  try { onLcd(await fetchJson('/lcd.json', 1500)); } catch (e) { /* poll will retry */ }
+}
+
+async function lcdPost(path) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch(apiUrl(path), { method: 'POST', cache: 'no-store',
+                                          signal: ctl.signal });
+    const txt = await r.text();
+    if (!r.ok) throw new Error(txt.trim() || ('HTTP ' + r.status));
+    return txt;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function lcdSafeName(input) {
+  let s = String(input || '').trim();
+  s = s.replace(/^.*[\\/]/, '');
+  s = s.replace(/\.png$/i, '');
+  s = s.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!s) s = 'image';
+  if (s.length > 22) s = s.slice(0, 22);
+  return s + '.png';
+}
+
+function lcdCropToBlob(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 240;
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        const side = Math.min(iw, ih);
+        if (!side) throw new Error('пустое изображение');
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const ctx = cv.getContext('2d');
+        if (!ctx) throw new Error('canvas недоступен');
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, (iw - side) / 2, (ih - side) / 2, side, side,
+                      0, 0, size, size);
+        cv.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          if (blob) resolve(blob);
+          else reject(new Error('не удалось закодировать PNG'));
+        }, 'image/png');
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('не удалось прочитать изображение'));
+    };
+    img.src = url;
+  });
+}
+
+async function lcdLoadImages() {
+  if (!host || activeTab !== 'lcd') return;
+  const box = $('lcdImages');
+  try {
+    const data = await fetchJson('/images.json', 3000);
+    box.textContent = '';
+    if (!data.ready) {
+      $('lcdNote').textContent =
+        'Хранилище images недоступно: перепрошейте таблицу разделов USB-кабелем.';
+      return;
+    }
+    const imgs = Array.isArray(data.images) ? data.images : [];
+    $('lcdNote').textContent = imgs.length
+      ? ('Файлов: ' + imgs.length + ' · свободно ' +
+         Math.round(num0(data.free) / 1024) + ' КиБ')
+      : 'Нет изображений. Выберите PNG и нажмите «Загрузить».';
+    for (const im of imgs) {
+      const name = String(im.name || '');
+      if (!name) continue;
+      const row = document.createElement('div');
+      row.className = 'imgrow';
+      const label = document.createElement('span');
+      label.className = 'imgname';
+      label.textContent = name;
+      const size = document.createElement('span');
+      size.className = 'imgsize';
+      size.textContent = Math.max(1, Math.round(num0(im.size) / 1024)) + ' КиБ';
+      const show = document.createElement('button');
+      show.className = 'btn blue imgbtn';
+      show.textContent = 'Показать';
+      show.addEventListener('click', async () => {
+        try {
+          await fetchText('/lcd/show?name=' + encodeURIComponent(name), 4000);
+          toast('🖼 показ: ' + name);
+          lcdSync();
+        } catch (e) {
+          toast('⚠ показ: ' + (e.message || e));
+        }
+      });
+      const del = document.createElement('button');
+      del.className = 'btn imgbtn';
+      del.textContent = 'Удалить';
+      del.addEventListener('click', async () => {
+        if (!confirm('Удалить ' + name + '?')) return;
+        try {
+          await lcdPost('/images/delete?name=' + encodeURIComponent(name));
+          toast('🗑 удалено: ' + name);
+          await lcdLoadImages();
+          lcdSync();
+        } catch (e) {
+          toast('⚠ удаление: ' + (e.message || e));
+        }
+      });
+      row.appendChild(label);
+      row.appendChild(size);
+      row.appendChild(show);
+      row.appendChild(del);
+      box.appendChild(row);
+    }
+  } catch (e) {
+    box.textContent = '';
+    $('lcdNote').textContent = 'Список не загружен: ' + (e.message || e);
+  }
+}
+
+async function lcdUpload() {
+  const file = $('lcdFile').files[0];
+  if (!file) { toast('⚠ выберите PNG'); return; }
+  const btn = $('lcdUploadBtn');
+  btn.disabled = true;
+  const name = lcdSafeName($('lcdName').value || file.name);
+  $('lcdName').value = name;
+  $('lcdNote').textContent = 'Обработка и загрузка ' + name + '…';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const blob = await lcdCropToBlob(file);
+    const r = await fetch(apiUrl('/images/upload?name=' + encodeURIComponent(name)), {
+      method: 'POST', body: blob, cache: 'no-store',
+      headers: { 'Content-Type': 'image/png' }, signal: ctl.signal
+    });
+    const txt = await r.text();
+    if (!r.ok) throw new Error(txt.trim() || ('HTTP ' + r.status));
+    toast('✅ загружено: ' + name);
+    await lcdLoadImages();
+    lcdSync();
+  } catch (e) {
+    $('lcdNote').textContent = 'Ошибка загрузки: ' + (e.message || e);
+    toast('⚠ загрузка: ' + (e.message || e));
+  } finally {
+    clearTimeout(timer);
+    btn.disabled = false;
+  }
+}
+
+function lcdSetBrightness() {
+  const v = clampInt(num0($('lcdBright').value), 0, 100);
+  $('lcdBrightVal').textContent = v + '%';
+  fetchText('/lcd/backlight?v=' + v, 2000)
+    .then(lcdSync)
+    .catch((e) => toast('⚠ яркость: ' + (e.message || e)));
+}
+
+function lcdSetRotation() {
+  const r = clampInt(num0($('lcdRot').value), 0, 3);
+  fetchText('/lcd/rotation?r=' + r, 2000)
+    .then(lcdSync)
+    .catch((e) => toast('⚠ поворот: ' + (e.message || e)));
+}
+
+function wireLcd() {
+  $('lcdBright').addEventListener('input', () => {
+    $('lcdBrightVal').textContent = $('lcdBright').value + '%';
+  });
+  $('lcdBright').addEventListener('change', lcdSetBrightness);
+  $('lcdRot').addEventListener('change', lcdSetRotation);
+  $('lcdStatusBtn').addEventListener('click', async () => {
+    try {
+      await fetchText('/lcd/status', 2500);
+      toast('📊 статус-экран');
+      lcdSync();
+    } catch (e) { toast('⚠ экран: ' + (e.message || e)); }
+  });
+  $('lcdOffBtn').addEventListener('click', async () => {
+    try {
+      await fetchText('/lcd/off', 2500);
+      toast('⬛ экран выключен');
+      lcdSync();
+    } catch (e) { toast('⚠ экран: ' + (e.message || e)); }
+  });
+  $('lcdReloadBtn').addEventListener('click', lcdLoadImages);
+  $('lcdUploadBtn').addEventListener('click', lcdUpload);
+  $('lcdFile').addEventListener('change', () => {
+    const f = $('lcdFile').files[0];
+    if (f) $('lcdName').value = lcdSafeName(f.name);
+  });
+}
+
 function wireSystem() {
   $('otaBtn').addEventListener('click', otaUpload);
 }
@@ -1715,6 +2037,7 @@ function init() {
   wireServos();
   wireAudio();
   wireSpeaker();
+  wireLcd();
   wireSystem();
 
   $('otaKey').value = store.get('ota_key', '');
@@ -1739,6 +2062,7 @@ function init() {
       clearTimeout(srvTimer);
       clearTimeout(statTimer);
       clearTimeout(spkTimer);
+      clearTimeout(lcdTimer);
     } else {
       restartPollers();
     }

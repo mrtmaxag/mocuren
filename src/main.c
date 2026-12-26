@@ -20,6 +20,7 @@
 #include "eye.h"
 #include "eye_config.h"
 #include "http_stream.h"
+#include "lcd.h"
 #include "mic_i2s.h"
 #include "rtp_stream.h"
 #include "servo_config.h"
@@ -126,6 +127,14 @@ void app_main(void)
 
     ESP_ERROR_CHECK(nvs_init());
     ESP_ERROR_CHECK(stream_hub_init());
+
+    /* The round display shows the live IP/RSSI/activity dashboard by default.
+     * If the panel or the images partition is missing, the audio path must
+     * still come up, so a failure here is only a warning. */
+    const esp_err_t lcd_err = lcd_start();
+    if (lcd_err != ESP_OK) {
+        ESP_LOGW(TAG, "display unavailable: %s", esp_err_to_name(lcd_err));
+    }
 
 #if SPK_ENABLE
     /* The speaker claims I2S1 explicitly; the mic's I2S_NUM_AUTO then picks

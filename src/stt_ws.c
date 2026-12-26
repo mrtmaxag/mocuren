@@ -898,6 +898,11 @@ void stt_ws_get_status(stt_ws_status_t *out)
     }
 }
 
+stt_ws_state_t stt_ws_get_state(void)
+{
+    return s_state;
+}
+
 bool stt_ws_is_enabled(void)
 {
     return s_enabled;
